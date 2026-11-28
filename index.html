@@ -139,16 +139,6 @@
           </div>
         </div>
 
-        <!-- Regola opzionale: Bonus Bersaglio -->
-        <div class="bg-slate-900/70 border border-slate-700/80 rounded-xl p-3">
-          <label class="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer">
-            <input type="checkbox" id="target-bonus-enabled-input" class="mt-0.5 rounded border-slate-600 bg-slate-800 text-amber-400 focus:ring-amber-400">
-            <span>
-              <strong class="text-amber-300">Bonus Bersaglio opzionale (+3 pt)</strong>: assegna +3 punti al bersaglio se ogni sua opzione viene indovinata da almeno un giocatore.
-            </span>
-          </label>
-        </div>
-
         <button type="button" id="create-room-btn" onclick="createRoom()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl shadow-lg transition transform active:scale-95">
           Crea nuova Stanza
         </button>
@@ -156,7 +146,7 @@
 
     </div>
 
-    <!-- SCHERMATA 2: LOBBY / CONFIGURAZIONE STANZA -->
+    <!-- SCHERMATA 2: LOBBY / GESTIONE STANZA -->
     <div id="screen-lobby" class="hidden space-y-6">
       <div class="bg-slate-800 p-6 rounded-2xl border border-slate-700 text-center shadow-xl space-y-4">
         <span class="text-xs uppercase tracking-widest text-slate-400">Codice Stanza</span>
@@ -224,6 +214,30 @@
             <p class="text-[11px] text-amber-200/80">
               Tutte le domande della partita riguarderanno il giocatore selezionato.
             </p>
+          </div>
+        </div>
+
+        <!-- Riassunto Regole dei Punteggi (visibile a Host e Giocatori nella stanza) -->
+        <div id="lobby-scoring-rules-box" class="bg-slate-900/85 border border-slate-700 rounded-xl p-3.5 text-left space-y-2.5">
+          <div class="text-xs font-bold uppercase tracking-wider text-emerald-300">
+            📋 Riassunto Regole dei Punteggi
+          </div>
+          <ul class="space-y-1.5 text-xs text-slate-300 leading-relaxed">
+            <li>• <strong class="text-white">Posizioni 1 e 5</strong> indovinate: <strong class="text-emerald-400">+2 pt</strong> ciascuna.</li>
+            <li>• <strong class="text-white">Posizioni 2, 3 e 4</strong> indovinate: <strong class="text-emerald-400">+1 pt</strong> ciascuna.</li>
+            <li>• <strong class="text-white">Classifica perfetta (5/5)</strong>: <strong class="text-amber-300">+3 pt</strong> extra.</li>
+            <li>• <strong class="text-white">Nessuna posizione indovinata (0/5)</strong>: <strong class="text-rose-400">-1 pt</strong> malus.</li>
+            <li>• <strong class="text-amber-300">Bonus Bersaglio (+3 pt)</strong>: se attivo, assegna +3 pt al bersaglio quando ogni sua opzione viene indovinata da almeno un giocatore.</li>
+          </ul>
+
+          <!-- Opzione Bonus Bersaglio spostata dopo il riassunto dei punteggi (solo Host) -->
+          <div id="host-bonus-toggle-box" class="hidden pt-2.5 border-t border-slate-700/80">
+            <label class="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer">
+              <input type="checkbox" id="target-bonus-enabled-input" onchange="onLobbyTargetBonusChange()" class="mt-0.5 rounded border-slate-600 bg-slate-800 text-amber-400 focus:ring-amber-400">
+              <span>
+                <strong class="text-amber-300">Bonus Bersaglio opzionale (+3 pt)</strong>: attiva o disattiva il bonus +3 punti per il bersaglio in questa partita.
+              </span>
+            </label>
           </div>
         </div>
 
@@ -1048,7 +1062,6 @@
 
       const deckToUse = getActiveDeck();
       const activeDeckTitle = getActiveDeckName();
-      const targetBonusEnabled = Boolean(document.getElementById('target-bonus-enabled-input').checked);
 
       const btn = document.getElementById('create-room-btn');
       btn.disabled = true;
@@ -1061,7 +1074,7 @@
         targetMode: 'rotation',
         fixedTargetKey: null,
         fixedTargetName: null,
-        targetBonusEnabled: targetBonusEnabled,
+        targetBonusEnabled: false,
         roundNumber: 0,
         questions: deckToUse,
         usedQuestionIndices: [],
@@ -1123,10 +1136,19 @@
       });
     }
 
+    function onLobbyTargetBonusChange() {
+      if (!isHost || !roomRef) return;
+      const checkbox = document.getElementById('target-bonus-enabled-input');
+      const enabled = Boolean(checkbox && checkbox.checked);
+      roomRef.update({ targetBonusEnabled: enabled });
+    }
+
     function syncLobbyTargetConfigUI(playersObj, stateData) {
       const configBox = document.getElementById('host-room-config-box');
       const selectorBox = document.getElementById('fixed-target-selector-box');
       const selectEl = document.getElementById('fixed-target-select');
+      const bonusToggleBox = document.getElementById('host-bonus-toggle-box');
+      const bonusCheckbox = document.getElementById('target-bonus-enabled-input');
       const mode = (stateData && stateData.targetMode) || 'rotation';
       const entries = Object.entries(playersObj || {});
 
@@ -1149,10 +1171,16 @@
       if (!isHost) {
         configBox.classList.add('hidden');
         selectorBox.classList.add('hidden');
+        bonusToggleBox.classList.add('hidden');
         return;
       }
 
       configBox.classList.remove('hidden');
+      bonusToggleBox.classList.remove('hidden');
+
+      if (bonusCheckbox) {
+        bonusCheckbox.checked = Boolean(stateData && stateData.targetBonusEnabled);
+      }
 
       const radioRotation = document.querySelector('input[name="lobby-target-mode"][value="rotation"]');
       const radioFixed = document.querySelector('input[name="lobby-target-mode"][value="fixed"]');
