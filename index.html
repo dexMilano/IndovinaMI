@@ -859,6 +859,92 @@
       }, 6000);
     }
 
+    function escapeHTML(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // ---------- Persistenza sessione (sopravvive al refresh della pagina) ----------
+    const SESSION_KEY = 'indovinami_session_v1';
+
+    function saveSession() {
+      try {
+        if (!roomCode || !myPlayerKey) return;
+        localStorage.setItem(SESSION_KEY, JSON.stringify({
+          roomCode: roomCode,
+          nickname: myNickname,
+          playerKey: myPlayerKey,
+          isHost: isHost,
+          savedAt: Date.now()
+        }));
+      } catch (_) {}
+    }
+
+    function readSession() {
+      try {
+        const raw = localStorage.getItem(SESSION_KEY);
+        if (!raw) return null;
+        const s = JSON.parse(raw);
+        if (!s || !s.roomCode || !s.playerKey || !s.nickname) return null;
+        return s;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function clearSession() {
+      try { localStorage.removeItem(SESSION_KEY); } catch (_) {}
+    }
+
+    // Tenta di rientrare automaticamente nella stanza salvata. Ritorna true se rientrato.
+    function tryRestoreSession() {
+      const sess = readSession();
+      if (!sess) return Promise.resolve(false);
+
+      // Dopo 24 ore la sessione salvata è considerata scaduta
+      if (Date.now() - Number(sess.savedAt || 0) > 24 * 60 * 60 * 1000) {
+        clearSession();
+        return Promise.resolve(false);
+      }
+
+      const ref = db.ref('rooms/' + sess.roomCode);
+      return ref.once('value').then(snap => {
+        const data = snap.val();
+        if (!data || data.state === 'ended') {
+          clearSession();
+          return false;
+        }
+
+        const players = data.players || {};
+        const stillIn = Object.prototype.hasOwnProperty.call(players, sess.playerKey);
+        const wasHost = Boolean(sess.isHost) && data.host === sess.nickname;
+
+        // Se l'host era stato rimosso dai players non rientra come host
+        // Se un giocatore non è più in lista lo riaggiungiamo mantenendo 0 punti
+        const rejoin = stillIn
+          ? Promise.resolve()
+          : ref.child('players/' + sess.playerKey).set({ name: sess.nickname, score: 0 });
+
+        return rejoin.then(() => {
+          myNickname = sess.nickname;
+          myPlayerKey = sess.playerKey;
+          isHost = wasHost;
+          roomCode = sess.roomCode;
+          roomRef = ref;
+          document.getElementById('player-nickname').value = myNickname;
+          listenToRoom();
+          return true;
+        });
+      }).catch(err => {
+        console.warn('[IndovinaMI] Ripristino sessione non riuscito:', err);
+        return false;
+      });
+    }
+
     function sanitizeFirebaseKey(name) {
       return name.replace(/[.$#\[\]\/]/g, '_').trim();
     }
@@ -999,6 +1085,7 @@
     }
 
     function returnToHomeScreen() {
+      clearSession();
       clearRoundTimer();
       detachRoomListener();
       roomRef = null;
@@ -1088,6 +1175,7 @@
       roomRef.set(initialRoomData).then(() => {
         btn.disabled = false;
         btn.textContent = "Crea nuova Stanza";
+        saveSession();
         listenToRoom();
         setupLobbyUI();
       }).catch(err => {
@@ -1123,9 +1211,12 @@
           alert("Stanza non trovata!");
           return;
         }
-        roomRef.child('players/' + myPlayerKey).set({ name: myNickname, score: 0 }).then(() => {
+        const existing = (snapshot.val().players || {})[myPlayerKey];
+        const keepScore = existing ? Number(existing.score || 0) : 0;
+        roomRef.child('players/' + myPlayerKey).set({ name: myNickname, score: keepScore }).then(() => {
           btn.disabled = false;
           btn.textContent = "Partecipa alla Partita";
+          saveSession();
           listenToRoom();
           setupLobbyUI();
         });
@@ -1204,7 +1295,7 @@
       selectEl.innerHTML = entries.map(([key, p]) => {
         const label = (p && p.name) ? p.name : key;
         const selectedAttr = key === currentSelected ? 'selected' : '';
-        return `<option value="${key}" ${selectedAttr}>🎯 ${label}</option>`;
+        return `<option value="${escapeHTML(key)}" ${selectedAttr}>🎯 ${escapeHTML(label)}</option>`;
       }).join('');
 
       const chosenKey = selectEl.value || currentSelected;
@@ -1438,7 +1529,7 @@
               <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ${style.badge}">${player.rank}°</span>
             </div>
             <div class="my-1.5">
-              <div class="text-xs font-bold text-white break-words leading-tight">${player.name}</div>
+              <div class="text-xs font-bold text-white break-words leading-tight">${escapeHTML(player.name)}</div>
               ${player.isMe ? `<span class="inline-block mt-1 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-400 text-slate-950">Tu</span>` : ''}
             </div>
             <div class="text-sm font-extrabold text-indigo-300">${player.score} pt</div>
@@ -1471,7 +1562,7 @@
             <li class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border ${rowStyle}">
               <div class="flex items-center gap-2.5 min-w-0">
                 <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-800 border border-slate-600 text-xs font-bold text-indigo-300 shrink-0">${p.rank}</span>
-                <span class="font-semibold truncate">${p.name}</span>
+                <span class="font-semibold truncate">${escapeHTML(p.name)}</span>
                 ${p.isMe ? `<span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-400 text-slate-950 shrink-0">Tu</span>` : ''}
               </div>
               <span class="font-extrabold text-indigo-300 shrink-0">${p.score} pt</span>
@@ -1522,7 +1613,7 @@
             <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border ${rowStyle}">
               <div class="flex items-center gap-2.5 min-w-0">
                 <span class="text-sm font-extrabold shrink-0">${medal}</span>
-                <span class="font-bold truncate">${p.name}</span>
+                <span class="font-bold truncate">${escapeHTML(p.name)}</span>
                 ${p.isMe ? `<span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-400 text-slate-950 shrink-0">Tu</span>` : ''}
               </div>
               <span class="font-extrabold text-indigo-300 shrink-0">${p.score} pt</span>
@@ -1669,12 +1760,12 @@
           const count = Number(st.guessedCount || 0);
           const label = count === 1 ? "1 giocatore ha indovinato" : `${count} giocatori hanno indovinato`;
           return `
-            <li class="flex items-center justify-between gap-2 bg-slate-800/80 border border-slate-700/80 px-3 py-2 rounded-lg">
-              <div class="flex items-center gap-2 min-w-0">
+            <li class="flex items-start justify-between gap-2 bg-slate-800/80 border border-slate-700/80 px-3 py-2 rounded-lg">
+              <div class="flex items-start gap-2 min-w-0 flex-1">
                 <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-500/20 text-amber-300 font-bold text-[11px] shrink-0">${st.position || (idx + 1)}</span>
-                <span class="truncate text-slate-100 font-medium">${st.option}</span>
+                <span class="text-slate-100 font-medium break-words min-w-0">${escapeHTML(st.option)}</span>
               </div>
-              <span class="text-[11px] font-bold shrink-0 px-2 py-0.5 rounded ${count > 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-400'}">
+              <span class="text-[11px] font-bold shrink-0 text-right px-2 py-0.5 rounded ${count > 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-400'}">
                 ${label}
               </span>
             </li>
@@ -1717,16 +1808,17 @@
 
         document.getElementById('player-target-picks-list').innerHTML = breakdown.map((b, idx) => {
           const pos = b.position || (idx + 1);
-          const ptsLabel = b.isHit ? `+${b.points} pt` : "0 pt";
+          const correctOption = targetRanking[idx] !== undefined ? targetRanking[idx] : '';
+          const badge = b.isHit
+            ? `<span class="text-[11px] font-extrabold shrink-0 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">+${b.points}</span>`
+            : `<span class="text-[11px] font-bold px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 text-right break-words max-w-[45%]" title="Risposta corretta">${escapeHTML(correctOption)}</span>`;
           return `
-            <li class="flex items-center justify-between gap-2 bg-slate-800/80 border ${b.isHit ? 'border-emerald-500/40' : 'border-slate-700/80'} px-3 py-2 rounded-lg">
-              <div class="flex items-center gap-2 min-w-0">
+            <li class="flex items-start justify-between gap-2 bg-slate-800/80 border ${b.isHit ? 'border-emerald-500/40' : 'border-slate-700/80'} px-3 py-2 rounded-lg">
+              <div class="flex items-start gap-2 min-w-0 flex-1">
                 <span class="inline-flex items-center justify-center w-5 h-5 rounded-full ${b.isHit ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-400'} font-bold text-[11px] shrink-0">${pos}</span>
-                <span class="truncate text-slate-100 font-medium">${b.option}</span>
+                <span class="text-slate-100 font-medium break-words min-w-0">${escapeHTML(b.option)}</span>
               </div>
-              <span class="text-[11px] font-bold shrink-0 px-2 py-0.5 rounded ${b.isHit ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}">
-                ${b.isHit ? `Indovinata (${ptsLabel})` : 'Non indovinata'}
-              </span>
+              ${badge}
             </li>
           `;
         }).join('');
@@ -1740,6 +1832,7 @@
       roomRef.on('value', snapshot => {
         const data = snapshot.val();
         if (!data) {
+          clearSession();
           if (currentGameState && currentGameState.state === 'ended') {
             renderEndedScreen(lastFinalStandingsSnapshot);
           } else if (currentGameState && currentGameState.state === 'lobby' && !isHost) {
@@ -1752,6 +1845,7 @@
         const playersObj = data.players || {};
 
         if (data.state === 'ended') {
+          clearSession();
           clearRoundTimer();
           const sorted = Array.isArray(data.finalStandings) && data.finalStandings.length > 0
             ? data.finalStandings.map(p => ({ ...p, isMe: p.key === myPlayerKey }))
@@ -1784,7 +1878,7 @@
             const targetTag = (data.targetMode === 'fixed' && key === data.fixedTargetKey)
               ? ` <span class="text-amber-300 font-bold">🎯 Target</span>`
               : '';
-            return `<li class="font-medium text-slate-200">👤 ${label}${meTag}${targetTag}</li>`;
+            return `<li class="font-medium text-slate-200">👤 ${escapeHTML(label)}${meTag}${targetTag}</li>`;
           }).join('');
           showScreen('screen-lobby');
         }
@@ -1947,7 +2041,7 @@
               </span>
               <div class="min-w-0 flex-grow">
                 <div class="text-[10px] uppercase tracking-wider text-slate-400">${positionLabels[displayIdx] || (displayIdx + 1)}</div>
-                <div class="text-slate-100 truncate">${opt}</div>
+                <div class="text-slate-100 truncate">${escapeHTML(opt)}</div>
               </div>
             </div>
           </li>
@@ -1987,7 +2081,7 @@
             </button>
             <div class="min-w-0 flex-grow">
               <div class="text-[10px] uppercase tracking-wider text-slate-400">${positionLabels[idx] || (idx + 1)}</div>
-              <div class="text-slate-100 truncate">${opt}</div>
+              <div class="text-slate-100 truncate">${escapeHTML(opt)}</div>
             </div>
           </div>
           <div class="flex items-center gap-1 shrink-0">
@@ -2229,7 +2323,19 @@
         document.getElementById('show-create-option-wrapper').classList.remove('hidden');
       }
       runFirebaseStartupTest();
+
+      // Ripristino automatico della sessione dopo un refresh.
+      // Se il link di invito punta a un'altra stanza, non si ripristina.
+      const sess = readSession();
+      const inviteCode = roomParam ? roomParam.toUpperCase() : '';
+      if (sess && (!inviteCode || inviteCode === sess.roomCode)) {
+        tryRestoreSession().then(restored => {
+          if (restored) {
+            document.getElementById('create-room-card').classList.add('hidden');
+          }
+        });
+      }
     };
   </script>
 </body>
-</html>
+</html>
