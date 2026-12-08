@@ -118,9 +118,6 @@
             </button>
           </div>
           <input type="file" id="csv-file-input" accept=".csv,text/csv" class="w-full text-xs text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700">
-          <p class="text-[11px] text-slate-500">
-            Formato: <i>domanda, domanda_giocatori, risp1, risp2, risp3, risp4, risp5</i>
-          </p>
           <p id="csv-status" class="text-xs text-emerald-400 hidden"></p>
 
           <!-- Richiesta esplicita se sostituire le domande nel DB dopo il caricamento del CSV -->
@@ -175,6 +172,45 @@
 
         <div id="qrcode-container" class="flex justify-center my-3 p-2 bg-white rounded-xl w-fit mx-auto"></div>
 
+        <!-- Riassunto Regole dei Punteggi (visibile a Host e Giocatori nella stanza) -->
+        <div id="lobby-scoring-rules-box" class="bg-slate-900/85 border border-slate-700 rounded-xl p-3.5 text-left space-y-2.5">
+          <div class="text-xs font-bold uppercase tracking-wider text-emerald-300">
+            📋 Riassunto Regole dei Punteggi
+          </div>
+          <ul class="space-y-1.5 text-xs text-slate-300 leading-relaxed">
+            <li>• <strong class="text-white">Posizioni 1 e 5</strong> indovinate: <strong class="text-emerald-400">+2 pt</strong> ciascuna.</li>
+            <li>• <strong class="text-white">Posizioni 2, 3 e 4</strong> indovinate: <strong class="text-emerald-400">+1 pt</strong> ciascuna.</li>
+            <li>• <strong class="text-white">Classifica perfetta (5/5)</strong>: <strong class="text-amber-300">+3 pt</strong> extra.</li>
+            <li>• <strong class="text-white">Nessuna posizione indovinata (0/5)</strong>: <strong class="text-rose-400">-1 pt</strong> malus.</li>
+            <li>• <strong class="text-amber-300">Bonus Bersaglio (+3 pt)</strong>: scatta se ogni indicazione del bersaglio viene indovinata da almeno uno dei giocatori.</li>
+          </ul>
+
+          <!-- Opzione Bonus Bersaglio spostata dopo il riassunto dei punteggi (solo Host) -->
+          <div id="host-bonus-toggle-box" class="hidden pt-2.5 border-t border-slate-700/80">
+            <label class="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer">
+              <input type="checkbox" id="target-bonus-enabled-input" onchange="onLobbyTargetBonusChange()" class="mt-0.5 rounded border-slate-600 bg-slate-800 text-amber-400 focus:ring-amber-400">
+              <span>
+                <strong class="text-amber-300">Bonus Bersaglio opzionale (+3 pt)</strong>: attiva o disattiva il bonus +3 punti per il bersaglio in questa partita.
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div id="host-controls" class="hidden pt-3 border-t border-slate-700 space-y-2.5">
+          <button type="button" onclick="startGame()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl shadow-lg transition transform active:scale-95">
+            Avvia Partita 🚀
+          </button>
+          <button type="button" onclick="closeRoomFromLobby()" class="w-full bg-rose-700 hover:bg-rose-800 text-white font-semibold py-2.5 rounded-xl text-xs transition">
+            🛑 Chiudi Stanza e Torna alla Home
+          </button>
+        </div>
+
+        <div id="guest-lobby-controls" class="hidden pt-3 border-t border-slate-700 space-y-2.5">
+          <p class="text-xs text-slate-500 italic">In attesa dell'Host per avviare...</p>
+          <button type="button" onclick="leaveRoomToHome()" class="w-full bg-slate-700 hover:bg-slate-600 text-slate-200 font-semibold py-2.5 rounded-xl text-xs transition">
+            ← Esci dalla Stanza e Torna alla Home
+          </button>
+        </div>
         <div class="border-t border-slate-700 pt-4">
           <div class="flex items-center justify-center gap-2 mb-2">
             <h3 class="text-sm font-semibold text-slate-300">Giocatori Connessi</h3>
@@ -217,45 +253,6 @@
           </div>
         </div>
 
-        <!-- Riassunto Regole dei Punteggi (visibile a Host e Giocatori nella stanza) -->
-        <div id="lobby-scoring-rules-box" class="bg-slate-900/85 border border-slate-700 rounded-xl p-3.5 text-left space-y-2.5">
-          <div class="text-xs font-bold uppercase tracking-wider text-emerald-300">
-            📋 Riassunto Regole dei Punteggi
-          </div>
-          <ul class="space-y-1.5 text-xs text-slate-300 leading-relaxed">
-            <li>• <strong class="text-white">Posizioni 1 e 5</strong> indovinate: <strong class="text-emerald-400">+2 pt</strong> ciascuna.</li>
-            <li>• <strong class="text-white">Posizioni 2, 3 e 4</strong> indovinate: <strong class="text-emerald-400">+1 pt</strong> ciascuna.</li>
-            <li>• <strong class="text-white">Classifica perfetta (5/5)</strong>: <strong class="text-amber-300">+3 pt</strong> extra.</li>
-            <li>• <strong class="text-white">Nessuna posizione indovinata (0/5)</strong>: <strong class="text-rose-400">-1 pt</strong> malus.</li>
-            <li>• <strong class="text-amber-300">Bonus Bersaglio (+3 pt)</strong>: se attivo, assegna +3 pt al bersaglio quando ogni sua opzione viene indovinata da almeno un giocatore.</li>
-          </ul>
-
-          <!-- Opzione Bonus Bersaglio spostata dopo il riassunto dei punteggi (solo Host) -->
-          <div id="host-bonus-toggle-box" class="hidden pt-2.5 border-t border-slate-700/80">
-            <label class="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer">
-              <input type="checkbox" id="target-bonus-enabled-input" onchange="onLobbyTargetBonusChange()" class="mt-0.5 rounded border-slate-600 bg-slate-800 text-amber-400 focus:ring-amber-400">
-              <span>
-                <strong class="text-amber-300">Bonus Bersaglio opzionale (+3 pt)</strong>: attiva o disattiva il bonus +3 punti per il bersaglio in questa partita.
-              </span>
-            </label>
-          </div>
-        </div>
-
-        <div id="host-controls" class="hidden pt-3 border-t border-slate-700 space-y-2.5">
-          <button type="button" onclick="startGame()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl shadow-lg transition transform active:scale-95">
-            Avvia Partita 🚀
-          </button>
-          <button type="button" onclick="closeRoomFromLobby()" class="w-full bg-rose-700 hover:bg-rose-800 text-white font-semibold py-2.5 rounded-xl text-xs transition">
-            🛑 Chiudi Stanza e Torna alla Home
-          </button>
-        </div>
-
-        <div id="guest-lobby-controls" class="hidden pt-3 border-t border-slate-700 space-y-2.5">
-          <p class="text-xs text-slate-500 italic">In attesa dell'Host per avviare...</p>
-          <button type="button" onclick="leaveRoomToHome()" class="w-full bg-slate-700 hover:bg-slate-600 text-slate-200 font-semibold py-2.5 rounded-xl text-xs transition">
-            ← Esci dalla Stanza e Torna alla Home
-          </button>
-        </div>
       </div>
     </div>
 
