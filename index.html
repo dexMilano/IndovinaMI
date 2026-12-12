@@ -276,7 +276,10 @@
 
         <div class="bg-slate-900/90 border border-slate-700/80 rounded-lg px-3 py-2 flex items-center justify-between text-xs">
           <span class="text-slate-300 font-medium" id="submissions-count-text">Risposte inviate: 0 / 0</span>
-          <span class="text-slate-400" id="submissions-remaining-text">Restano: 0</span>
+          <span class="flex items-center gap-1.5">
+            <span class="text-slate-400" id="submissions-remaining-text">Restano: 0</span>
+            <button type="button" id="pending-voters-btn" onclick="openPendingVotersModal()" aria-label="Vedi chi deve ancora votare" title="Chi deve ancora votare" class="text-sm leading-none px-1.5 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600">👥</button>
+          </span>
         </div>
       </div>
 
@@ -310,6 +313,18 @@
         <p id="waiting-status-detail" class="text-[11px] text-slate-400">In attesa degli altri giocatori...</p>
       </div>
 
+    </div>
+
+    <!-- POPUP: giocatori che devono ancora votare -->
+    <div id="pending-voters-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onclick="if (event.target === this) closePendingVotersModal()">
+      <div class="bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-xs p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-white">Ancora da votare</h3>
+          <button type="button" onclick="closePendingVotersModal()" aria-label="Chiudi" class="text-slate-400 hover:text-white text-lg leading-none px-1">✕</button>
+        </div>
+        <p id="pending-voters-count" class="text-xs text-slate-400"></p>
+        <ul id="pending-voters-list" class="space-y-1.5 text-sm text-slate-200 max-h-60 overflow-y-auto"></ul>
+      </div>
     </div>
 
     <!-- SCHERMATA 4: RISULTATI DEL TURNO -->
@@ -1073,6 +1088,7 @@
         document.getElementById(s).classList.add('hidden');
       });
       document.getElementById(id).classList.remove('hidden');
+      if (id !== 'screen-game') closePendingVotersModal();
     }
 
     function detachRoomListener() {
@@ -1443,7 +1459,50 @@
       timerInterval = setInterval(updateTick, 250);
     }
 
+    // Giocatori che non hanno ancora inviato il voto per il turno corrente
+    let lastPendingVotersData = null;
+
+    function getPendingVoters(data) {
+      const playersObj = data.players || {};
+      const votesObj = data.votes || {};
+      return Object.keys(playersObj)
+        .filter(key => !Object.prototype.hasOwnProperty.call(votesObj, key))
+        .map(key => ({
+          name: (playersObj[key] && playersObj[key].name) || key,
+          isTarget: key === data.currentTarget
+        }));
+    }
+
+    function renderPendingVotersList(data) {
+      const pending = getPendingVoters(data);
+      document.getElementById('pending-voters-count').textContent =
+        pending.length ? `Mancano ${pending.length} voti.` : 'Tutti hanno inviato.';
+      document.getElementById('pending-voters-list').innerHTML = pending.length
+        ? pending.map(p => `
+            <li class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"></span>
+              <span class="truncate">${escapeHTML(p.name)}</span>
+              ${p.isTarget ? '<span class="text-[10px] font-semibold text-amber-300 shrink-0">(Bersaglio)</span>' : ''}
+            </li>`).join('')
+        : '<li class="text-xs text-emerald-300">Nessuno: tutti hanno inviato ✅</li>';
+    }
+
+    function openPendingVotersModal() {
+      if (!lastPendingVotersData) return;
+      renderPendingVotersList(lastPendingVotersData);
+      document.getElementById('pending-voters-modal').classList.remove('hidden');
+    }
+
+    function closePendingVotersModal() {
+      document.getElementById('pending-voters-modal').classList.add('hidden');
+    }
+
     function updateSubmissionsStatusUI(data) {
+      lastPendingVotersData = data;
+      if (!document.getElementById('pending-voters-modal').classList.contains('hidden')) {
+        renderPendingVotersList(data);
+      }
+
       const playersObj = data.players || {};
       const totalPlayers = Object.keys(playersObj).length;
       const votesObj = data.votes || {};
